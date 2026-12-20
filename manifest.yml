@@ -1,0 +1,153 @@
+modules:
+  jira:issuePanel:
+    - key: deferralguard-issue-panel
+      resource: issue-panel-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      title: DeferralGuard Airworthiness
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:projectPage:
+    - key: deferralguard-fleet-hub
+      resource: project-page-ui
+      resolver:
+        function: resolver-fn
+      render: native
+      title: DeferralGuard Fleet Hub
+
+  rovo:mcp:
+    - key: deferralguard-mcp
+      name: DeferralGuard MEL MCP
+      tools:
+        - evaluate-asset-airworthiness
+        - simulate-new-defect-impact
+        - trigger-aog-recovery-bundle
+        - seed-fleet-scenario
+
+  action:
+    - key: evaluate-asset-airworthiness
+      name: Evaluate Asset Airworthiness
+      function: eval-fn
+      actionVerb: GET
+      description: >
+        Queries live open Jira maintenance tickets for an aircraft or drone tail
+        number, evaluates compound MEL prohibition rules and expiry timers, and
+        returns verdict, conflicting tickets, and hourly AOG cost impact.
+      inputs:
+        assetId:
+          title: Asset Tail Number
+          type: string
+          required: true
+          description: Aircraft or drone tail number (e.g., N402AX, N718FX, or DRN-904)
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: false
+          description: Optional Jira project key to scope the live open-ticket JQL query
+
+    - key: simulate-new-defect-impact
+      name: Simulate New Defect Impact
+      function: sim-fn
+      actionVerb: GET
+      description: >
+        Performs a non-destructive What-If dispatch check combining live open
+        Jira tickets on an asset with a candidate MEL code before creating a
+        maintenance ticket.
+      inputs:
+        assetId:
+          title: Asset Tail Number
+          type: string
+          required: true
+          description: Aircraft or drone tail number (e.g., N718FX or N402AX)
+        candidateMelCode:
+          title: Candidate MEL Code
+          type: string
+          required: true
+          description: Candidate FAA/EASA MEL code to test (e.g., MEL-24-22-01)
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: false
+          description: Optional Jira project key to scope the live JQL query
+
+    - key: trigger-aog-recovery-bundle
+      name: Trigger AOG Recovery Bundle
+      function: aog-fn
+      actionVerb: CREATE
+      description: >
+        Validates human confirmation, creates 3 linked Jira AOG recovery tickets
+        (Dispatch, Parts, Ops), posts an ADF regulatory audit comment on the
+        source issue, and logs the event in Forge KVS.
+      inputs:
+        sourceIssueKey:
+          title: Source Jira Issue Key
+          type: string
+          required: true
+          description: Existing Jira defect ticket key to link recovery tickets to
+        assetId:
+          title: Asset Tail Number
+          type: string
+          required: true
+          description: Aircraft or drone tail number (e.g., N402AX)
+        confirmCreate:
+          title: Confirm Create
+          type: boolean
+          required: true
+          description: Must be true after explicit human confirmation before mutating Jira
+
+    - key: seed-fleet-scenario
+      name: Seed Fleet Scenario
+      function: seed-fn
+      actionVerb: CREATE
+      description: >
+        Idempotently seeds the MEL catalog, compound prohibition rules, and
+        fleet registry into Forge KVS, and creates 3 realistic demo Jira
+        maintenance tickets in the target project.
+      inputs:
+        projectKey:
+          title: Target Jira Project Key
+          type: string
+          required: true
+          description: Jira project key where the 3 demo maintenance tickets will be created
+
+  function:
+    - key: resolver-fn
+      handler: index.handler
+    - key: eval-fn
+      handler: index.evaluateAssetAirworthiness
+    - key: sim-fn
+      handler: index.simulateNewDefectImpact
+    - key: aog-fn
+      handler: index.triggerAogRecoveryBundle
+    - key: seed-fn
+      handler: index.seedFleetScenario
+
+resources:
+  - key: issue-panel-ui
+    path: src/frontend/issuePanel.jsx
+  - key: project-page-ui
+    path: src/frontend/projectPage.jsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+
+app:
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+    architecture: arm64
+  rovo:
+    tag: dguard
+    description: Evaluate aircraft and drone MEL compound conflicts and AOG recovery
+    keywords:
+      - aviation
+      - mel
+      - aog
+      - fleet
+      - safety
+  id: ari:cloud:ecosystem::app/fede0883-623f-41f4-a094-a90cdd01df20
